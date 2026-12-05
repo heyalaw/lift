@@ -49,9 +49,11 @@
   #timer button{border:0;border-radius:10px;padding:12px 12px;background:var(--card);color:var(--txt);font:600 15px/1 -apple-system,BlinkMacSystemFont,system-ui,sans-serif}
   #tBar{height:4px;background:var(--line);border-radius:2px;margin-bottom:8px;overflow:hidden}
   #tFill{height:100%;background:var(--acc);width:100%}
-  .wk{display:grid;grid-template-columns:1.1fr 1.2fr 1fr .6fr;gap:4px;font-size:14px;padding:6px 0;border-top:1px solid var(--line)}
+  .wk{display:grid;grid-template-columns:.9fr 1.15fr 1.15fr .9fr;gap:4px;font-size:14px;padding:6px 0;border-top:1px solid var(--line)}
   .wk.hd{color:var(--dim);font-size:11px;text-transform:uppercase;border:0;padding-top:10px}
   .up{color:var(--ok)}.down{color:#ff5c5c}
+  .pct{font-size:12px;margin-left:4px}
+  .expl{color:var(--dim);font-size:13px;line-height:1.4;margin:14px 2px 0}
   .sum{display:flex;gap:12px}.sum div{flex:1;background:var(--card);border-radius:14px;padding:12px}
   .sum b{display:block;font-size:26px}.sum span{color:var(--dim);font-size:13px}
   .btns{display:flex;gap:8px;margin-top:8px}
@@ -246,6 +248,11 @@ function calendar(){
     <div class="calk"><span><i style="background:var(--acc)"></i>Upper</span><span><i style="background:#5aa9ff"></i>Lower</span></div></div>`;
 }
 
+// Estimated one-rep max (Epley): weight × (1 + reps/30). Rises when you get stronger,
+// even when reps drop after a weight jump. Sets with no weight score by reps instead.
+const e1rm=(w,r)=>w*(1+r/30);
+const score=(l,e)=>(l.w>0&&e.unit!=='sec')?1e4+e1rm(l.w,l.r):l.r;
+
 function renderProgress(){
   const wk=weekOf(today()), mine=S.logs.filter(l=>weekOf(l.d)===wk);
   let h=`<div class="sum"><div><b>${new Set(mine.map(l=>l.d)).size}</b><span>workouts this week</span></div><div><b>${mine.length}</b><span>sets this week</span></div></div>`;
@@ -256,21 +263,29 @@ function renderProgress(){
   list.forEach(e=>{
     const logs=S.logs.filter(l=>l.ex===e.id); if(!logs.length) return; any=true;
     const weeks={};
-    logs.forEach(l=>{const k=weekOf(l.d),w=weeks[k]||(weeks[k]={top:null,vol:0});
-      if(!w.top||l.w>w.top.w||(l.w===w.top.w&&l.r>w.top.r)) w.top=l;
+    logs.forEach(l=>{const k=weekOf(l.d),w=weeks[k]||(weeks[k]={top:null,score:-1,vol:0});
+      const sc=score(l,e); if(sc>w.score){w.score=sc;w.top=l}
       w.vol+=l.w?l.w*l.r:l.r;});
     const keys=Object.keys(weeks).sort().reverse().slice(0,8);
-    h+=`<h2>${e.name}</h2><div class="card" style="padding:4px 14px 8px"><div class="wk hd"><span>Week of</span><span>Best set</span><span>${e.unit==='sec'?'Total sec':'Volume'}</span><span></span></div>`;
+    const strengthHd=e.unit==='sec'?'Best hold':logs.some(l=>l.w>0)?'Est. max':'Best reps';
+    h+=`<h2>${e.name}</h2><div class="card" style="padding:4px 14px 8px"><div class="wk hd"><span>Week of</span><span>Best set</span><span>${strengthHd}</span><span>${e.unit==='sec'?'Total sec':'Volume'}</span></div>`;
     keys.forEach((k,i)=>{
-      const w=weeks[k], prev=weeks[keys[i+1]];
-      let arrow='';
-      if(prev){const a=w.vol-prev.vol; arrow=a>0?'<span class="up">▲</span>':a<0?'<span class="down">▼</span>':'–';}
-      const best=w.top.w?`${w.top.w} lb × ${w.top.r}`:`${w.top.r} ${e.unit}`;
-      h+=`<div class="wk"><span>${nice(k)}</span><span>${best}</span><span>${Math.round(w.vol).toLocaleString()}</span><span>${arrow}</span></div>`;
+      const w=weeks[k], prev=weeks[keys[i+1]], t=w.top;
+      const weighted=t.w>0&&e.unit!=='sec';
+      const val=weighted?`${Math.round(e1rm(t.w,t.r))} lb`:`${t.r} ${e.unit==='sec'?'sec':'reps'}`;
+      let chg='';
+      if(prev){
+        const a=w.score, b=prev.score, real=x=>x>=1e4?x-1e4:x, same=(a>=1e4)===(b>=1e4);
+        if(b>0&&a!==b){const pc=same?Math.round((real(a)-real(b))/real(b)*100):0; chg=`<span class="pct ${a>b?'up':'down'}">${a>b?'▲':'▼'}${pc?Math.abs(pc)+'%':''}</span>`}
+        else if(a===b) chg='<span class="pct" style="color:var(--dim)">–</span>';
+      }
+      const best=t.w?`${t.w} lb × ${t.r}`:`${t.r} ${e.unit}`;
+      h+=`<div class="wk"><span>${nice(k)}</span><span>${best}</span><span>${val}${chg}</span><span>${Math.round(w.vol).toLocaleString()}</span></div>`;
     });
     h+='</div>';
   });
   if(!any) h+='<div class="empty">Log some sets and your week-by-week progress shows up here.</div>';
+  else h+='<div class="expl"><b>Est. max</b> is the most you could likely lift for 1 rep, worked out from your best set: weight × (1 + reps ÷ 30). It rises when you get stronger, even if your reps drop after moving up in weight. The arrow compares it to the previous week.</div>';
   h+=`<h2>Backup</h2><div class="btns"><button id="exp">Export</button><label>Import<input id="imp" type="file" accept=".json,application/json" hidden></label></div>`;
   $('app').innerHTML=h;
 }
